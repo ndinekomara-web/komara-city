@@ -280,6 +280,51 @@
     else { r *= 1 + f; g *= 1 + f; b *= 1 + f; }
     return "rgb(" + (r | 0) + "," + (g | 0) + "," + (b | 0) + ")";
   }
+  // Fontaine du parc : bassin, vasque et jets d'eau animes.
+  function fontaine(ctx, x, y, s, t) {
+    t = t || 0;
+    ctx.fillStyle = "rgba(18,34,44,0.18)";
+    ctx.beginPath(); ctx.ellipse(x + 1, y + 2, s * 1.18, s * 0.56, 0, 0, 6.283); ctx.fill();
+    const gb = ctx.createLinearGradient(x, y - s * 0.5, x, y + s * 0.5);
+    gb.addColorStop(0, "#f2ecdd"); gb.addColorStop(1, "#cdc5b2");
+    ctx.fillStyle = gb;
+    ctx.beginPath(); ctx.ellipse(x, y, s * 1.1, s * 0.52, 0, 0, 6.283); ctx.fill();
+    const ge = ctx.createRadialGradient(x - s * 0.2, y - s * 0.16, 1, x, y, s);
+    ge.addColorStop(0, "#b4ecf9"); ge.addColorStop(1, "#4aa3cc");
+    ctx.fillStyle = ge;
+    ctx.beginPath(); ctx.ellipse(x, y, s * 0.86, s * 0.4, 0, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      const ph = (t * 0.45 + i / 3) % 1;
+      ctx.globalAlpha = 0.5 * (1 - ph);
+      ctx.beginPath();
+      ctx.ellipse(x, y, s * 0.3 + s * 0.55 * ph, s * 0.14 + s * 0.26 * ph, 0, 0, 6.283);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#e9e2d2";
+    ctx.fillRect(x - s * 0.09, y - s * 0.78, s * 0.18, s * 0.62);
+    ctx.beginPath(); ctx.ellipse(x, y - s * 0.8, s * 0.42, s * 0.19, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle = "#93d9ef";
+    ctx.beginPath(); ctx.ellipse(x, y - s * 0.8, s * 0.3, s * 0.13, 0, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = "rgba(196,238,252,0.92)"; ctx.lineWidth = Math.max(1, s * 0.09); ctx.lineCap = "round";
+    for (const d of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - s * 0.92);
+      ctx.quadraticCurveTo(x + d * s * 0.52, y - s * 1.38, x + d * s * 0.78, y - s * 0.46);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    for (let i = 0; i < 4; i++) {
+      const ph = (t * 0.75 + i * 0.25) % 1;
+      ctx.globalAlpha = 0.85 * (1 - ph);
+      ctx.beginPath();
+      ctx.arc(x + Math.sin(i * 2.1) * s * 0.52, y - s * 1.22 + ph * s * 0.82, 1.2, 0, 6.283);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function polyArrondi(ctx, pts, r) {
     const n = pts.length;
     ctx.beginPath();
@@ -382,6 +427,39 @@
           ctx.fillStyle = vitre; ctx.fill();
           ctx.strokeStyle = cadre; ctx.lineWidth = 0.9; ctx.stroke();
         }
+      }
+      // balcon fleuri : dalle claire, garde-corps et jardiniere
+      if (etages >= 2) {
+        const yb = y0 + hh * 0.42;
+        ctx.fillStyle = "rgba(250,248,242,0.92)";
+        ctx.beginPath();
+        ctx.moveTo(cx - hw * 0.86, yb);
+        ctx.lineTo(cx - hw * 0.58, yb + hh * 0.14);
+        ctx.lineTo(cx - hw * 0.58, yb + hh * 0.14 + 2.2);
+        ctx.lineTo(cx - hw * 0.86, yb + 2.2);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "rgba(240,236,228,0.9)";
+        ctx.beginPath();
+        ctx.moveTo(cx + hw * 0.86, yb);
+        ctx.lineTo(cx + hw * 0.58, yb + hh * 0.14);
+        ctx.lineTo(cx + hw * 0.58, yb + hh * 0.14 + 2.2);
+        ctx.lineTo(cx + hw * 0.86, yb + 2.2);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "rgba(120,128,138,0.45)"; ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(cx - hw * 0.86, yb - 2.2); ctx.lineTo(cx - hw * 0.58, yb + hh * 0.14 - 2.2);
+        ctx.moveTo(cx + hw * 0.86, yb - 2.2); ctx.lineTo(cx + hw * 0.58, yb + hh * 0.14 - 2.2);
+        ctx.stroke();
+        const fleurs = nuit ? ["#ffd166", "#ff9bb3"] : ["#ff7f9e", "#ffd166", "#ff6b6b"];
+        for (let f = 0; f < 3; f++) {
+          ctx.fillStyle = fleurs[f % fleurs.length];
+          ctx.beginPath();
+          ctx.arc(cx - hw * 0.8 + f * hw * 0.09, yb - 1.6, 1.1, 0, 6.283); ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx + hw * 0.66 + f * hw * 0.06, yb + hh * 0.1 - 1.6, 1, 0, 6.283); ctx.fill();
+        }
+        ctx.fillStyle = "rgba(70,150,80,0.85)";
+        ctx.fillRect(cx - hw * 0.82, yb - 0.9, hw * 0.24, 1.4);
       }
     }
   }
@@ -1072,6 +1150,7 @@
         losange(ctx, 0, 0, W * 0.58, Hh * 0.58, "#6bc258");
         arbre(ctx, -W * 0.24, -2, 11, false);
         arbre(ctx, W * 0.2, 4, 9, false);
+        fontaine(ctx, W * 0.02, Hh * 0.02, W * 0.15, etat.temps);
         ctx.fillStyle = "#f4a3c0";
         for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(-6 + i * 4, 8 + (i % 2) * 2, 1.4, 0, 6.283); ctx.fill(); }
         break;
@@ -1083,8 +1162,9 @@
         for (let i = -2; i <= 2; i++) {
           ctx.beginPath(); ctx.moveTo(i * 10, -TH * 0.24); ctx.lineTo(i * 10, TH * 0.24); ctx.stroke();
         }
-        arbre(ctx, -W * 0.3, 2, 8, false);
-        arbre(ctx, W * 0.3, 2, 8, false);
+        arbre(ctx, -W * 0.32, 2, 8, false);
+        arbre(ctx, W * 0.32, 2, 8, false);
+        fontaine(ctx, 0, 1, W * 0.3, etat.temps);
         break;
       }
       case "monument": {
@@ -1291,7 +1371,7 @@
         losange(ctx, 0, 0, TW * 0.99, TH * 0.99, "#4c525c");
         losange(ctx, 0, 0, TW * 0.62, TH * 0.62, "#5bb04a");
         losange(ctx, 0, 0, TW * 0.3, TH * 0.3, "#6bc258");
-        arbre(ctx, 0, 0, 9, false);
+        fontaine(ctx, 0, 0, TW * 0.19, etat.temps);
         break;
       }
       case "pont": {
@@ -3133,6 +3213,30 @@
     ctx.restore();
   }
 
+  // Oiseaux : petites ailes en V qui traversent le ciel, jamais de drones.
+  function dessinerOiseaux(ctx, t, nuit) {
+    const L0 = L, H0 = Hc;
+    for (let i = 0; i < 9; i++) {
+      const vit = 8 + (i % 4) * 5;
+      const larg = L0 * 1.25;
+      const x = ((i * 193 + t * vit) % larg) - L0 * 0.12;
+      const y = H0 * (0.10 + ((i * 7) % 5) * 0.045) + Math.sin(t * 0.7 + i) * 4;
+      const e = 0.7 + (i % 3) * 0.25;
+      const battement = Math.sin(t * 6 + i * 1.7);
+      ctx.save();
+      ctx.globalAlpha = (nuit ? 0.45 : 0.75);
+      ctx.strokeStyle = nuit ? "#dfe6ee" : "#2f3a46";
+      ctx.lineWidth = Math.max(1, 1.5 * e);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x - 5 * e, y + battement * 2.4 * e);
+      ctx.quadraticCurveTo(x - 2 * e, y - 1.6 * e, x, y);
+      ctx.quadraticCurveTo(x + 2 * e, y - 1.6 * e, x + 5 * e, y + battement * 2.4 * e);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function dessiner() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, L, Hc);
@@ -3366,6 +3470,12 @@
       ctx.fillStyle = "#009460"; ctx.fillRect(10, -2, 4, 4);
       ctx.restore();
     }
+
+    // Oiseaux dans le ciel, dessines a l'ecran sans toucher au repere du monde.
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dessinerOiseaux(ctx, etat.temps || 0, etat.nuit > 0.5);
+    ctx.restore();
 
     // aperçu de pose
     if (survol && !etat.gomme && etat.ecran === "jeu") {

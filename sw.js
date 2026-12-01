@@ -1,8 +1,8 @@
-/* Komara City — service worker v10
+/* Komara City — service worker v11
    Objectif : le jeu s'ouvre même sans réseau, même après une toute première visite.
    La version précédente précachait « sim.js » alors que la page demande
-   « sim.js?v=8 » : hors ligne, ce fichier manquait et l'écran restait vide. */
-const VERSION = "v10";
+   « sim.js?v=11 » : hors ligne, ce fichier manquait et l'écran restait vide. */
+const VERSION = "v11";
 const CACHE = "komara-city-" + VERSION;
 
 const SHELL = [
@@ -10,7 +10,7 @@ const SHELL = [
   "index.html",
   "style.css",
   "sim.js",
-  "sim.js?v=10",
+  "sim.js?v=11",
   "manifest.json",
   "icon-192.png",
   "icon-512.png",
@@ -39,7 +39,7 @@ self.addEventListener("activate", (e) => {
 });
 
 function depuisCache(requete) {
-  // ignoreSearch : « sim.js?v=10 » et « sim.js » sont le même fichier.
+  // ignoreSearch : « sim.js?v=11 » et « sim.js » sont le même fichier.
   return caches.match(requete, { ignoreSearch: true }).then((r) => r || caches.match(requete));
 }
 
