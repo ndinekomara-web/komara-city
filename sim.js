@@ -280,6 +280,28 @@
     else { r *= 1 + f; g *= 1 + f; b *= 1 + f; }
     return "rgb(" + (r | 0) + "," + (g | 0) + "," + (b | 0) + ")";
   }
+  function polyArrondi(ctx, pts, r) {
+    const n = pts.length;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+      const v1 = [p0[0] - p1[0], p0[1] - p1[1]], v2 = [p2[0] - p1[0], p2[1] - p1[1]];
+      const l1 = Math.hypot(v1[0], v1[1]) || 1, l2 = Math.hypot(v2[0], v2[1]) || 1;
+      const r1 = Math.min(r, l1 / 2), r2 = Math.min(r, l2 / 2);
+      const a = [p1[0] + v1[0] / l1 * r1, p1[1] + v1[1] / l1 * r1];
+      const b = [p1[0] + v2[0] / l2 * r2, p1[1] + v2[1] / l2 * r2];
+      if (i === 0) ctx.moveTo(a[0], a[1]); else ctx.lineTo(a[0], a[1]);
+      ctx.quadraticCurveTo(p1[0], p1[1], b[0], b[1]);
+    }
+    ctx.closePath();
+  }
+  // Lumiere chaude du matin et du soir, de 0 a 1.
+  function lumiereChaude() {
+    const hh = ((etat.heure % 24) + 24) % 24;
+    const matin = Math.max(0, 1 - Math.abs(hh - 6.8) / 2.2);
+    const soir = Math.max(0, 1 - Math.abs(hh - 18.2) / 2.4);
+    return Math.max(matin, soir) * (1 - clamp(etat.nuit, 0, 1) * 0.6);
+  }
   function losange(ctx, cx, cy, w, h, fill, stroke) {
     ctx.beginPath();
     ctx.moveTo(cx, cy - h / 2); ctx.lineTo(cx + w / 2, cy);
@@ -288,50 +310,56 @@
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.4; ctx.stroke(); }
   }
+  let PENTE = 0; // 1 = toit en pente sur ce batiment
   function prisme(ctx, cx, cy, w, h, haut, murG, murD, toit) {
-    const hw = w / 2, hh = h / 2;
-    const TRAIT = "rgba(44,52,64,0.26)";
-
-    // Ombre portée douce : donne le volume 3D cartoon.
+    const hw = w / 2, hh = h / 2, r = Math.min(4.5, w * 0.14, h * 0.14);
     ctx.save();
-    ctx.globalAlpha = 0.15;
-    ctx.fillStyle = "#16202c";
-    ctx.beginPath();
-    ctx.ellipse(cx + hw * 0.06, cy + hh * 0.52, hw * 0.98, hh * 0.62, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Mur gauche : dégradé vertical, plus clair en haut.
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    // ombre portee douce
+    ctx.globalAlpha = 0.15; ctx.fillStyle = "#14202c";
+    ctx.beginPath(); ctx.ellipse(cx + hw * 0.12, cy + hh * 0.62, hw * 0.98, hh * 0.62, 0, 0, 6.283); ctx.fill();
+    ctx.globalAlpha = 1;
+    const contour = "rgba(40,52,66,0.22)";
+    // mur gauche
     const gG = ctx.createLinearGradient(cx - hw, cy - haut, cx, cy + hh);
-    gG.addColorStop(0, melange(murG, 0.20));
-    gG.addColorStop(1, melange(murG, -0.14));
-    ctx.beginPath();
-    ctx.moveTo(cx - hw, cy); ctx.lineTo(cx, cy + hh); ctx.lineTo(cx, cy + hh - haut); ctx.lineTo(cx - hw, cy - haut);
-    ctx.closePath(); ctx.fillStyle = gG; ctx.fill();
-    ctx.strokeStyle = TRAIT; ctx.lineWidth = 1.1; ctx.stroke();
-
-    // Mur droit : un peu plus sombre, comme éclairé de biais.
-    const gD = ctx.createLinearGradient(cx + hw, cy - haut, cx, cy + hh);
-    gD.addColorStop(0, melange(murD, 0.12));
-    gD.addColorStop(1, melange(murD, -0.20));
-    ctx.beginPath();
-    ctx.moveTo(cx + hw, cy); ctx.lineTo(cx, cy + hh); ctx.lineTo(cx, cy + hh - haut); ctx.lineTo(cx + hw, cy - haut);
-    ctx.closePath(); ctx.fillStyle = gD; ctx.fill();
-    ctx.strokeStyle = TRAIT; ctx.lineWidth = 1.1; ctx.stroke();
-
-    // Toit : léger biseau clair pour l'arrondi cartoon.
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - hh - haut); ctx.lineTo(cx + hw, cy - haut); ctx.lineTo(cx, cy + hh - haut); ctx.lineTo(cx - hw, cy - haut);
-    ctx.closePath(); ctx.fillStyle = melange(toit, 0.06); ctx.fill();
-    ctx.strokeStyle = "rgba(44,52,64,0.30)"; ctx.lineWidth = 1.1; ctx.stroke();
-
-    ctx.save();
-    ctx.globalAlpha = 0.5;
-    ctx.strokeStyle = melange(toit, 0.45); ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(cx - hw * 0.82, cy - haut + hh * 0.09);
-    ctx.lineTo(cx, cy - haut - hh * 0.82);
-    ctx.stroke();
+    gG.addColorStop(0, melange(murG, 0.16)); gG.addColorStop(1, melange(murG, -0.10));
+    polyArrondi(ctx, [[cx - hw, cy], [cx, cy + hh], [cx, cy + hh - haut], [cx - hw, cy - haut]], r);
+    ctx.fillStyle = gG; ctx.fill(); ctx.strokeStyle = contour; ctx.lineWidth = 1; ctx.stroke();
+    // mur droit
+    const gD = ctx.createLinearGradient(cx, cy + hh, cx + hw, cy - haut);
+    gD.addColorStop(0, melange(murD, 0.10)); gD.addColorStop(1, melange(murD, -0.16));
+    polyArrondi(ctx, [[cx + hw, cy], [cx, cy + hh], [cx, cy + hh - haut], [cx + hw, cy - haut]], r);
+    ctx.fillStyle = gD; ctx.fill(); ctx.strokeStyle = contour; ctx.lineWidth = 1; ctx.stroke();
+    // toit
+    const gT = ctx.createLinearGradient(cx, cy - hh - haut, cx, cy + hh - haut);
+    gT.addColorStop(0, melange(toit, 0.22)); gT.addColorStop(1, melange(toit, -0.05));
+    polyArrondi(ctx, [[cx, cy - hh - haut], [cx + hw, cy - haut], [cx, cy + hh - haut], [cx - hw, cy - haut]], r * 1.2);
+    ctx.fillStyle = gT; ctx.fill(); ctx.strokeStyle = "rgba(40,52,66,0.26)"; ctx.lineWidth = 1; ctx.stroke();
+    // arete lumineuse
+    ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(cx - hw, cy - haut); ctx.lineTo(cx, cy - hh - haut); ctx.lineTo(cx + hw, cy - haut); ctx.stroke();
+    // halo chaud du matin et du soir sur la facade
+    const chaud = lumiereChaude();
+    if (chaud > 0.02) {
+      ctx.globalAlpha = chaud * 0.30; ctx.fillStyle = "#ffd9a0";
+      polyArrondi(ctx, [[cx, cy - hh - haut], [cx + hw, cy - haut], [cx, cy + hh - haut], [cx - hw, cy - haut]], r * 1.2);
+      ctx.fill(); ctx.globalAlpha = 1;
+    }
+    // toit en pente colore
+    if (PENTE > 0) {
+      const k = Math.max(5, hh * 0.42);
+      const sommet = [cx, cy - haut - hh - k];
+      const g1 = ctx.createLinearGradient(cx - hw, cy - haut, cx, cy - haut - k);
+      g1.addColorStop(0, melange(toit, 0.28)); g1.addColorStop(1, melange(toit, 0.02));
+      polyArrondi(ctx, [[cx - hw, cy - haut], sommet, [cx, cy + hh - haut]], 1.5);
+      ctx.fillStyle = g1; ctx.fill(); ctx.strokeStyle = "rgba(40,52,66,0.24)"; ctx.lineWidth = 0.9; ctx.stroke();
+      const g2 = ctx.createLinearGradient(cx, cy - haut - k, cx + hw, cy - haut);
+      g2.addColorStop(0, melange(toit, -0.08)); g2.addColorStop(1, melange(toit, -0.26));
+      polyArrondi(ctx, [[cx + hw, cy - haut], sommet, [cx, cy + hh - haut]], 1.5);
+      ctx.fillStyle = g2; ctx.fill(); ctx.strokeStyle = "rgba(40,52,66,0.24)"; ctx.lineWidth = 0.9; ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(cx - hw, cy - haut); ctx.lineTo(sommet[0], sommet[1]); ctx.lineTo(cx + hw, cy - haut); ctx.stroke();
+    }
     ctx.restore();
   }
   function fenetres(ctx, cx, cy, w, h, haut, etages, nuit) {
@@ -358,25 +386,47 @@
     }
   }
   function arbre(ctx, x, y, s, palmier) {
-    ctx.fillStyle = "rgba(0,0,0,0.20)";
-    ctx.beginPath(); ctx.ellipse(x + 2, y + 2, s * 0.7, s * 0.32, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle = "rgba(20,35,25,0.18)";
+    ctx.beginPath(); ctx.ellipse(x + 2, y + 2, s * 0.78, s * 0.34, 0, 0, 6.283); ctx.fill();
     if (palmier) {
-      ctx.strokeStyle = "#8a6a45"; ctx.lineWidth = Math.max(2, s * 0.22);
+      ctx.strokeStyle = "#a57c4e"; ctx.lineWidth = Math.max(2.2, s * 0.24); ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + s * 0.2, y - s * 0.9, x + s * 0.1, y - s * 1.6); ctx.stroke();
-      ctx.fillStyle = "#2f9a4e";
-      for (let i = 0; i < 6; i++) {
-        const a = i * 1.047 + 0.3;
+      ctx.strokeStyle = "#c79a63"; ctx.lineWidth = Math.max(0.8, s * 0.07);
+      ctx.beginPath(); ctx.moveTo(x - 0.5, y); ctx.quadraticCurveTo(x + s * 0.18, y - s * 0.9, x + s * 0.06, y - s * 1.6); ctx.stroke();
+      for (let i = 0; i < 7; i++) {
+        const a = i * 0.897 + 0.3;
+        const gr = ctx.createLinearGradient(x, y - s * 1.6, x + Math.cos(a) * s * 1.2, y - s * 1.6 + Math.sin(a) * s * 0.5);
+        gr.addColorStop(0, "#57c25f"); gr.addColorStop(1, "#23803c");
+        ctx.fillStyle = gr;
         ctx.beginPath();
-        ctx.ellipse(x + s * 0.1 + Math.cos(a) * s * 0.55, y - s * 1.6 + Math.sin(a) * s * 0.26, s * 0.62, s * 0.17, a * 0.5, 0, 6.283);
+        ctx.ellipse(x + s * 0.1 + Math.cos(a) * s * 0.6, y - s * 1.6 + Math.sin(a) * s * 0.28, s * 0.66, s * 0.19, a * 0.5, 0, 6.283);
         ctx.fill();
       }
     } else {
-      ctx.fillStyle = "#6b4c2e";
-      ctx.fillRect(x - s * 0.1, y - s * 0.55, s * 0.2, s * 0.6);
-      const gr = ctx.createRadialGradient(x - s * 0.2, y - s * 1.1, 1, x, y - s * 0.9, s * 0.9);
-      gr.addColorStop(0, "#6fd05a"); gr.addColorStop(1, "#2d7a30");
-      ctx.fillStyle = gr;
-      ctx.beginPath(); ctx.arc(x, y - s * 0.9, s * 0.78, 0, 6.283); ctx.fill();
+      ctx.fillStyle = "#8a6238";
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.13, y); ctx.lineTo(x + s * 0.13, y);
+      ctx.lineTo(x + s * 0.09, y - s * 0.6); ctx.lineTo(x - s * 0.09, y - s * 0.6);
+      ctx.closePath(); ctx.fill();
+      // feuillage en trois boules, comme un vrai dessin cartoon
+      const boules = [[-0.34, -1.05, 0.56], [0.34, -1.02, 0.54], [0, -1.42, 0.62]];
+      for (const [dx, dy, rr] of boules) {
+        const gr = ctx.createRadialGradient(x + s * dx - rr * s * 0.3, y + s * dy - rr * s * 0.4, 1, x + s * dx, y + s * dy, rr * s);
+        gr.addColorStop(0, "#8ce06a"); gr.addColorStop(0.55, "#4fae45"); gr.addColorStop(1, "#27702f");
+        ctx.fillStyle = gr;
+        ctx.beginPath(); ctx.arc(x + s * dx, y + s * dy, rr * s, 0, 6.283); ctx.fill();
+      }
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.beginPath(); ctx.arc(x - s * 0.22, y - s * 1.5, s * 0.16, 0, 6.283); ctx.fill();
+    }
+    // parterre fleuri au pied de l'arbre
+    const fleurs = ["#ff8fb1", "#ffd166", "#ff6b6b", "#c792ea"];
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.26 + s;
+      ctx.fillStyle = fleurs[i % fleurs.length];
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * s * 0.72, y + Math.sin(a) * s * 0.3 + s * 0.12, Math.max(1, s * 0.11), 0, 6.283);
+      ctx.fill();
     }
   }
 
@@ -454,6 +504,7 @@
         break;
       }
       case "villa": {
+        PENTE = 1;
         prisme(ctx, 0, 0, W * 0.86, Hh * 0.86, h, eclaircir(c1, -0.1), eclaircir(c1, -0.24), eclaircir(c1, 0.08));
         prisme(ctx, 6, -h, W * 0.4, Hh * 0.4, 8, eclaircir(c2, -0.1), eclaircir(c2, -0.3), eclaircir(c2, 0.2));
         fenetres(ctx, 0, 0, W * 0.86, Hh * 0.86, h, 1, nuit);
@@ -484,6 +535,7 @@
         break;
       }
       case "boutique": {
+        PENTE = 1;
         prisme(ctx, 0, 0, W * 0.84, Hh * 0.84, 14, eclaircir(c1, -0.1), eclaircir(c1, -0.26), eclaircir(c1, 0.12));
         ctx.fillStyle = c2;
         ctx.beginPath(); ctx.moveTo(-W * 0.42, 2); ctx.lineTo(0, Hh * 0.42 + 2); ctx.lineTo(0, Hh * 0.42 + 12); ctx.lineTo(-W * 0.42, 12); ctx.closePath(); ctx.fill();
@@ -1260,6 +1312,7 @@
       ctx.beginPath(); ctx.ellipse(bx + 1, by + 1, 5, 2, 0, 0, 6.283); ctx.fill();
       drapeauGN(ctx, bx, by, 30);
     }
+    PENTE = 0;
   }
 
   /* ------------------------------ sol ------------------------------ */
@@ -3008,36 +3061,74 @@
   let survol = null;
 
   function dessinerPetit(ctx, x, y, coul, ph, assis) {
-    const sw = Math.sin(ph) * 1.6;
-    ctx.fillStyle = "rgba(0,0,0,0.22)";
-    ctx.beginPath(); ctx.ellipse(x + 1, y + 1, 3, 1.3, 0, 0, 6.283); ctx.fill();
-    ctx.strokeStyle = coul; ctx.lineWidth = 1.6; ctx.lineCap = "round";
+    const sw = Math.sin(ph) * 1.7;
+    ctx.save();
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.fillStyle = "rgba(15,28,40,0.20)";
+    ctx.beginPath(); ctx.ellipse(x + 1, y + 1, 3.1, 1.4, 0, 0, 6.283); ctx.fill();
     // jambes
+    ctx.strokeStyle = melange(coul, -0.35); ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(x, y - 4); ctx.lineTo(x - sw * 0.7, y);
-    ctx.moveTo(x, y - 4); ctx.lineTo(x + sw * 0.7, y);
+    ctx.moveTo(x, y - 4.5); ctx.lineTo(x - sw * 0.7, y);
+    ctx.moveTo(x, y - 4.5); ctx.lineTo(x + sw * 0.7, y);
     ctx.stroke();
-    // corps
-    ctx.fillStyle = coul;
-    ctx.fillRect(x - 1.5, y - 9 + (assis ? 2 : 0), 3, 5.5);
-    // tete
-    ctx.fillStyle = "#f0c9a0";
-    ctx.beginPath(); ctx.arc(x, y - 10.5 + (assis ? 2 : 0), 1.9, 0, 6.283); ctx.fill();
+    // corps arrondi
+    const gb = ctx.createLinearGradient(x - 2, y - 10, x + 2, y - 4);
+    gb.addColorStop(0, melange(coul, 0.22)); gb.addColorStop(1, melange(coul, -0.16));
+    ctx.fillStyle = gb;
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x - 1.8, y - 9.5 + (assis ? 2 : 0), 3.6, 5.8, 1.6); ctx.fill(); }
+    else { ctx.fillRect(x - 1.5, y - 9 + (assis ? 2 : 0), 3, 5.5); }
+    // bras
+    ctx.strokeStyle = melange(coul, 0.05); ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x - 1.4, y - 8.4); ctx.lineTo(x - 1.4 - sw * 0.45, y - 5.6);
+    ctx.moveTo(x + 1.4, y - 8.4); ctx.lineTo(x + 1.4 + sw * 0.45, y - 5.6);
+    ctx.stroke();
+    // tete ronde
+    const gt = ctx.createRadialGradient(x - 0.6, y - 12, 0.3, x, y - 10.8, 2.4);
+    gt.addColorStop(0, "#ffe2c4"); gt.addColorStop(1, "#e0a97c");
+    ctx.fillStyle = gt;
+    ctx.beginPath(); ctx.arc(x, y - 11 + (assis ? 2 : 0), 2.1, 0, 6.283); ctx.fill();
+    ctx.restore();
   }
+
 
   function dessinerVehicule(ctx, x, y, ang, coul, long, large, camion) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(ang);
-    ctx.fillStyle = "rgba(0,0,0,0.25)";
-    ctx.fillRect(-long / 2, -large / 2 + 1.5, long, large);
-    ctx.fillStyle = coul;
-    ctx.fillRect(-long / 2, -large / 2, long, large);
-    ctx.fillStyle = "rgba(210,235,250,0.9)";
-    ctx.fillRect(-long * 0.1, -large / 2 + 0.8, long * 0.28, large - 1.6);
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    // ombre douce
+    ctx.fillStyle = "rgba(15,28,40,0.22)";
+    ctx.beginPath(); ctx.ellipse(0, large * 0.34, long * 0.52, large * 0.42, 0, 0, 6.283); ctx.fill();
+    // roues
+    ctx.fillStyle = "#26313c";
+    for (const sx of [-long * 0.28, long * 0.28]) {
+      ctx.beginPath(); ctx.ellipse(sx, -large * 0.5, long * 0.11, large * 0.16, 0, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(sx, large * 0.5, long * 0.11, large * 0.16, 0, 0, 6.283); ctx.fill();
+    }
+    // carrosserie arrondie
+    const g = ctx.createLinearGradient(0, -large * 0.6, 0, large * 0.6);
+    g.addColorStop(0, melange(coul, 0.30)); g.addColorStop(0.55, coul); g.addColorStop(1, melange(coul, -0.22));
+    ctx.fillStyle = g;
+    const r = Math.min(long, large) * 0.28;
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(-long / 2, -large / 2, long, large, r); ctx.fill(); }
+    else { ctx.fillRect(-long / 2, -large / 2, long, large); }
+    // habitacle et vitres
+    ctx.fillStyle = "rgba(228,244,255,0.92)";
+    const lw = long * 0.26, lh = large * 0.62;
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(-long * 0.06, -lh / 2, lw, lh, lh * 0.3); ctx.fill(); }
+    else { ctx.fillRect(-long * 0.06, -lh / 2, lw, lh); }
+    // toit clair et phares
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.fillRect(-long * 0.16, -large * 0.34, long * 0.34, large * 0.12);
+    ctx.fillStyle = "#fff3c4";
+    ctx.beginPath(); ctx.arc(long * 0.46, -large * 0.26, Math.max(1, large * 0.1), 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.arc(long * 0.46, large * 0.26, Math.max(1, large * 0.1), 0, 6.283); ctx.fill();
     if (camion) {
-      ctx.fillStyle = "#c26a2a";
-      ctx.fillRect(-long / 2, -large / 2 - 1.5, long * 0.55, large + 3);
+      ctx.fillStyle = melange("#e08a3c", 0.1);
+      if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(-long / 2, -large / 2 - 1.5, long * 0.5, large + 3, 2.5); ctx.fill(); }
+      else { ctx.fillRect(-long / 2, -large / 2 - 1.5, long * 0.5, large + 3); }
     }
     ctx.restore();
   }
@@ -3046,13 +3137,39 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, L, Hc);
 
-    // ciel selon l'heure
+    // ciel doux en trois temps, avec soleil et nuages qui derivent
     const hN = 1 - clamp(etat.nuit, 0, 1);
-    const c1 = `rgb(${Math.round(10 + 15 * hN)},${Math.round(58 + 70 * hN)},${Math.round(90 + 80 * hN)})`;
-    const c2 = `rgb(${Math.round(8 + 10 * hN)},${Math.round(40 + 50 * hN)},${Math.round(66 + 60 * hN)})`;
+    const chaud = lumiereChaude();
+    const c1 = `rgb(${Math.round(24 + 118 * hN + 26 * chaud)},${Math.round(70 + 116 * hN)},${Math.round(102 + 96 * hN - 20 * chaud)})`;
+    const c2 = `rgb(${Math.round(16 + 148 * hN + 30 * chaud)},${Math.round(54 + 140 * hN + 12 * chaud)},${Math.round(84 + 118 * hN - 10 * chaud)})`;
+    const c3 = `rgb(${Math.round(10 + 176 * hN + 40 * chaud)},${Math.round(42 + 148 * hN + 24 * chaud)},${Math.round(64 + 112 * hN)})`;
     const fond = ctx.createLinearGradient(0, 0, 0, Hc);
-    fond.addColorStop(0, c1); fond.addColorStop(1, c2);
+    fond.addColorStop(0, c1); fond.addColorStop(0.55, c2); fond.addColorStop(1, c3);
     ctx.fillStyle = fond; ctx.fillRect(0, 0, L, Hc);
+
+    // halo du soleil, en haut a droite
+    const sx = L * 0.76, sy = Hc * 0.16;
+    const halo = ctx.createRadialGradient(sx, sy, 4, sx, sy, Math.min(L, Hc) * 0.42);
+    halo.addColorStop(0, `rgba(255,240,190,${0.42 * hN + 0.18 * chaud})`);
+    halo.addColorStop(0.35, `rgba(255,214,150,${0.16 * hN})`);
+    halo.addColorStop(1, "rgba(255,214,150,0)");
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, L, Hc);
+
+    // nuages cartoon : quelques boules blanches qui glissent lentement
+    const tNuage = (etat.temps || 0) * 6;
+    for (let i = 0; i < 6; i++) {
+      const larg = L * 1.3;
+      const bx = ((i * 271 + tNuage * (0.5 + i * 0.12)) % larg) - L * 0.15;
+      const by = Hc * (0.08 + (i % 4) * 0.055);
+      const e = 0.55 + (i % 3) * 0.22;
+      ctx.save();
+      ctx.globalAlpha = (0.30 + 0.12 * (i % 2)) * (0.35 + 0.65 * hN);
+      ctx.fillStyle = "#ffffff";
+      for (const [dx, dy, r] of [[0, 0, 26], [24, -8, 20], [-24, -4, 18], [10, 8, 22], [-12, 7, 16]]) {
+        ctx.beginPath(); ctx.arc(bx + dx * e, by + dy * e, r * e, 0, 6.283); ctx.fill();
+      }
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(L / 2, Hc / 2);
