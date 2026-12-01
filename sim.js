@@ -260,6 +260,26 @@
     else { r *= 1 + f; g *= 1 + f; b *= 1 + f; }
     return "rgb(" + (r | 0) + "," + (g | 0) + "," + (b | 0) + ")";
   }
+  // Teinte pastel douce : la base du look cartoon 3D.
+  function pastel(hex) {
+    if (typeof hex !== "string" || hex[0] !== "#") return hex;
+    const n = parseInt(hex.slice(1), 16);
+    let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    const cr = 255, cg = 248, cb = 238; // blanc chaud
+    r += (cr - r) * 0.16; g += (cg - g) * 0.16; b += (cb - b) * 0.16;
+    return "#" + ((1 << 24) + ((r | 0) << 16) + ((g | 0) << 8) + (b | 0)).toString(16).slice(1);
+  }
+  // Éclaircit ou assombrit une couleur, qu'elle soit en #hex ou en rgb().
+  function melange(c, f) {
+    if (typeof c !== "string") return c;
+    if (c[0] === "#") return eclaircir(c, f);
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+    if (!m) return c;
+    let r = +m[1], g = +m[2], b = +m[3];
+    if (f >= 0) { r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f; }
+    else { r *= 1 + f; g *= 1 + f; b *= 1 + f; }
+    return "rgb(" + (r | 0) + "," + (g | 0) + "," + (b | 0) + ")";
+  }
   function losange(ctx, cx, cy, w, h, fill, stroke) {
     ctx.beginPath();
     ctx.moveTo(cx, cy - h / 2); ctx.lineTo(cx + w / 2, cy);
@@ -270,34 +290,70 @@
   }
   function prisme(ctx, cx, cy, w, h, haut, murG, murD, toit) {
     const hw = w / 2, hh = h / 2;
+    const TRAIT = "rgba(44,52,64,0.26)";
+
+    // Ombre portée douce : donne le volume 3D cartoon.
+    ctx.save();
+    ctx.globalAlpha = 0.15;
+    ctx.fillStyle = "#16202c";
+    ctx.beginPath();
+    ctx.ellipse(cx + hw * 0.06, cy + hh * 0.52, hw * 0.98, hh * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Mur gauche : dégradé vertical, plus clair en haut.
+    const gG = ctx.createLinearGradient(cx - hw, cy - haut, cx, cy + hh);
+    gG.addColorStop(0, melange(murG, 0.20));
+    gG.addColorStop(1, melange(murG, -0.14));
     ctx.beginPath();
     ctx.moveTo(cx - hw, cy); ctx.lineTo(cx, cy + hh); ctx.lineTo(cx, cy + hh - haut); ctx.lineTo(cx - hw, cy - haut);
-    ctx.closePath(); ctx.fillStyle = murG; ctx.fill();
+    ctx.closePath(); ctx.fillStyle = gG; ctx.fill();
+    ctx.strokeStyle = TRAIT; ctx.lineWidth = 1.1; ctx.stroke();
+
+    // Mur droit : un peu plus sombre, comme éclairé de biais.
+    const gD = ctx.createLinearGradient(cx + hw, cy - haut, cx, cy + hh);
+    gD.addColorStop(0, melange(murD, 0.12));
+    gD.addColorStop(1, melange(murD, -0.20));
     ctx.beginPath();
     ctx.moveTo(cx + hw, cy); ctx.lineTo(cx, cy + hh); ctx.lineTo(cx, cy + hh - haut); ctx.lineTo(cx + hw, cy - haut);
-    ctx.closePath(); ctx.fillStyle = murD; ctx.fill();
+    ctx.closePath(); ctx.fillStyle = gD; ctx.fill();
+    ctx.strokeStyle = TRAIT; ctx.lineWidth = 1.1; ctx.stroke();
+
+    // Toit : léger biseau clair pour l'arrondi cartoon.
     ctx.beginPath();
     ctx.moveTo(cx, cy - hh - haut); ctx.lineTo(cx + hw, cy - haut); ctx.lineTo(cx, cy + hh - haut); ctx.lineTo(cx - hw, cy - haut);
-    ctx.closePath(); ctx.fillStyle = toit; ctx.fill();
+    ctx.closePath(); ctx.fillStyle = melange(toit, 0.06); ctx.fill();
+    ctx.strokeStyle = "rgba(44,52,64,0.30)"; ctx.lineWidth = 1.1; ctx.stroke();
+
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = melange(toit, 0.45); ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - hw * 0.82, cy - haut + hh * 0.09);
+    ctx.lineTo(cx, cy - haut - hh * 0.82);
+    ctx.stroke();
+    ctx.restore();
   }
   function fenetres(ctx, cx, cy, w, h, haut, etages, nuit) {
     const hw = w / 2, hh = h / 2;
+    const vitre = nuit ? "rgba(255,232,150,0.95)" : "rgba(56,92,124,0.72)";
+    const cadre = nuit ? "rgba(255,244,205,0.55)" : "rgba(255,255,255,0.62)";
     for (let e = 0; e < etages; e++) {
       const y0 = cy - (e + 0.62) * (haut / Math.max(1, etages));
       for (let k = 0; k < 2; k++) {
         const t = 0.2 + k * 0.4;
         const lx = cx - hw + t * hw, ly = y0 + t * hh;
-        ctx.fillStyle = nuit ? "rgba(255,232,150,0.95)" : "rgba(40,70,100,0.75)";
-        ctx.beginPath();
-        ctx.moveTo(lx, ly); ctx.lineTo(lx + hw * 0.18, ly + hh * 0.18);
-        ctx.lineTo(lx + hw * 0.18, ly + hh * 0.18 - 4); ctx.lineTo(lx, ly - 4);
-        ctx.closePath(); ctx.fill();
         const rx = cx + t * hw, ry = y0 + hh - t * hh;
-        ctx.fillStyle = nuit ? "rgba(255,226,130,0.85)" : "rgba(30,56,84,0.8)";
-        ctx.beginPath();
-        ctx.moveTo(rx, ry); ctx.lineTo(rx + hw * 0.18, ry - hh * 0.18);
-        ctx.lineTo(rx + hw * 0.18, ry - hh * 0.18 - 4); ctx.lineTo(rx, ry - 4);
-        ctx.closePath(); ctx.fill();
+        for (const [px, py, dx, dy] of [[lx, ly, 1, 1], [rx, ry, 1, -1]]) {
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + hw * 0.18 * dx, py + hh * 0.18 * dy);
+          ctx.lineTo(px + hw * 0.18 * dx, py + hh * 0.18 * dy - 4);
+          ctx.lineTo(px, py - 4);
+          ctx.closePath();
+          ctx.fillStyle = vitre; ctx.fill();
+          ctx.strokeStyle = cadre; ctx.lineWidth = 0.9; ctx.stroke();
+        }
       }
     }
   }
@@ -371,7 +427,7 @@
   function dessinerBatiment(ctx, cle, niv, t, gw, gh) {
     const m = CAT[cle];
     gw = gw || m.w; gh = gh || m.h;
-    const [c1, c2] = m.teinte || ["#ccc", "#999"];
+    const [c1, c2] = (m.teinte || ["#ccc", "#999"]).map(pastel);
     const W = TW * 0.86 * gw, Hh = TH * 0.86 * gh;
     const nuit = etat.nuit > 0.5;
     const etages = cle === "gratte" ? 14 : cle === "tour" ? 9 : cle === "immeuble" ? 4 : cle === "hotel" ? 6 : 1;
