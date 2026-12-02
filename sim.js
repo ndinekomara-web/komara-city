@@ -3039,20 +3039,64 @@
       }));
     } catch (e) {}
   }
+  // Lit la sauvegarde ET la nettoie tout de suite : l'accueil et le jeu ne voient jamais
+  // une donnee abimee, donc rien ne peut plus les faire planter.
   function lire() {
     try {
       const direct = localStorage.getItem(SAVE);
-      if (direct) return JSON.parse(direct);
+      if (direct) {
+        try { return assainir(JSON.parse(direct)); }
+        catch (e) {
+          // JSON illisible : copie de secours, puis on repart sans bloquer.
+          try { localStorage.setItem(SAVE + "-secours", direct); } catch (x) {}
+          return null;
+        }
+      }
       // reprise d'une ancienne sauvegarde
       for (const k of SAVE_ANCIENNES) {
         const v = localStorage.getItem(k);
-        if (v) { const d = JSON.parse(v); localStorage.setItem(SAVE, v); return d; }
+        if (v) {
+          try { const d = assainir(JSON.parse(v)); localStorage.setItem(SAVE, v); return d; }
+          catch (e) { continue; }
+        }
       }
       return null;
     } catch (e) { return null; }
   }
 
+  // Nettoie une sauvegarde : tout ce qui est abime est ecarte, rien ne peut plus bloquer le jeu.
+  function assainir(data) {
+    const d = (data && typeof data === "object") ? data : {};
+    const nb = (v, defaut, min, max) => { v = Number(v); return Number.isFinite(v) ? clamp(v, min, max) : defaut; };
+    const out = {
+      argent: nb(d.argent, 5000, 0, 1e15),
+      xp: nb(d.xp, 0, 0, 1e12),
+      niveau: nb(d.niveau, 1, 1, 99) | 0,
+      heure: d.heure == null ? 8 : nb(d.heure, 8, 0, 24),
+      t: d.t,
+      bat: [],
+      rails: Array.isArray(d.rails) ? d.rails.filter((v) => typeof v === "string") : [],
+      eau: Array.isArray(d.eau) ? d.eau.filter((v) => typeof v === "string") : [],
+      viaducs: Array.isArray(d.viaducs) ? d.viaducs.filter((v) => typeof v === "string") : [],
+      sable: Array.isArray(d.sable) ? d.sable.filter((v) => typeof v === "string") : [],
+      remblai: Array.isArray(d.remblai) ? d.remblai.filter((v) => typeof v === "string") : [],
+      sensUnique: (d.sensUnique && typeof d.sensUnique === "object" && !Array.isArray(d.sensUnique)) ? d.sensUnique : {},
+      secteurs: [],
+    };
+    for (const e of (Array.isArray(d.bat) ? d.bat : [])) {
+      if (!Array.isArray(e)) continue;
+      const [cle, x, y, niv, total] = e;
+      if (!CAT[cle] || !Number.isFinite(+x) || !Number.isFinite(+y)) continue;
+      out.bat.push([cle, +x | 0, +y | 0, Number.isFinite(+niv) ? +niv : 1, Number.isFinite(+total) ? +total : 0]);
+    }
+    for (const sct of (Array.isArray(d.secteurs) ? d.secteurs : [])) {
+      if (sct && typeof sct === "object" && Number.isFinite(+sct.x) && Number.isFinite(+sct.y)) out.secteurs.push(sct);
+    }
+    return out;
+  }
+
   function charger(data, sansGain) {
+    data = assainir(data);
     etat.argent = data.argent; etat.xp = data.xp; etat.niveau = data.niveau;
     etat.heure = data.heure == null ? 8 : data.heure;
     etat.grille.fill(null); etat.batiments = [];
@@ -3598,7 +3642,25 @@
 
   /* ------------------------------ boucle ------------------------------ */
   let dernier = 0, accSauve = 0, accHud = 0, accFlot = 0;
+  // Compteur d'erreurs : on les note sans jamais arreter le jeu.
+  let erreursBoucle = 0;
+  function proteger(nom, f) {
+    try { f(); }
+    catch (e) {
+      erreursBoucle++;
+      if (erreursBoucle <= 5) { try { console.warn("[Komara City] " + nom + " ignore :", e && e.message); } catch (x) {} }
+    }
+  }
   function boucle(t) {
+    try { boucleSure(t); }
+    catch (e) {
+      erreursBoucle++;
+      if (erreursBoucle <= 5) { try { console.warn("[Komara City] image ignoree :", e && e.message); } catch (x) {} }
+    }
+    // Quoi qu'il arrive, l'image suivante est programmee : le jeu ne se fige plus jamais.
+    requestAnimationFrame(boucle);
+  }
+  function boucleSure(t) {
     const dt = Math.min(0.05, (t - dernier) / 1000 || 0.016);
     dernier = t;
     const k = Math.min(1, dt * 12);
@@ -3624,8 +3686,13 @@
       etat.nuit = etat.jourFixe ? 0 : n;
 
       etat.argent += etat.revenuSec * dt;
-      majVoitures(dt); verifierCollisions(dt); majPietons(dt); majCamions(dt); majTrainBouge(dt); majAvions(dt); majMeteo(dt);
-      majAlertes(dt); majUnites(dt); majTraficHautBouge(dt); majBateauxCanal(dt); majHelico(dt); majFusee(dt); majExplosions(dt); majSonAmbiant(dt);
+      for (const [nom, f] of [
+        ["voitures", majVoitures], ["collisions", verifierCollisions], ["pietons", majPietons],
+        ["camions", majCamions], ["train", majTrainBouge], ["avions", majAvions], ["meteo", majMeteo],
+        ["alertes", majAlertes], ["unites", majUnites], ["trafic", majTraficHautBouge],
+        ["bateaux", majBateauxCanal], ["helico", majHelico], ["fusee", majFusee],
+        ["explosions", majExplosions], ["son", majSonAmbiant],
+      ]) proteger(nom, () => f(dt));
       for (const f of etat.flottants) f.t += dt;
       etat.flottants = etat.flottants.filter((f) => f.t < 1.3);
 
@@ -3640,12 +3707,17 @@
         }
       }
       accHud += dt;
-      if (accHud > 0.12) { accHud = 0; majHud(); }
+      if (accHud > 0.12) { accHud = 0; proteger("hud", majHud); }
       accSauve += dt;
-      if (accSauve > 2.5) { accSauve = 0; if (etat.modifie) { sauver(); etat.modifie = false; } }
-      dessiner();
+      if (accSauve > 2.5) { accSauve = 0; if (etat.modifie) { proteger("sauvegarde", sauver); etat.modifie = false; } }
+      try { dessiner(); }
+      catch (e) {
+        // Le dessin a plante au milieu : on vide la pile de contexte pour repartir propre.
+        erreursBoucle++;
+        if (erreursBoucle <= 5) { try { console.warn("[Komara City] dessin ignore :", e && e.message); } catch (x) {} }
+        try { for (let i = 0; i < 40; i++) ctx.restore(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); } catch (x) {}
+      }
     }
-    requestAnimationFrame(boucle);
   }
 
   /* ------------------------------ entrées ------------------------------ */
@@ -3797,12 +3869,22 @@
   $("#btn-jouer").addEventListener("click", () => {
     demarrerAudio();
     const d = lire();
-    if (d) charger(d); else nouvelleVille();
-    genererSol(); genererDeco();
-    construireOnglets(); construireDock();
+    let repris = !!d;
+    try {
+      if (d) charger(d); else nouvelleVille();
+    } catch (e) {
+      // Sauvegarde irrecuperable : on en garde une copie de secours et on repart propre.
+      try { console.warn("[Komara City] sauvegarde illisible, copie de secours :", e && e.message); } catch (x) {}
+      try { localStorage.setItem(SAVE + "-secours", localStorage.getItem(SAVE) || ""); } catch (x) {}
+      try { nouvelleVille(); } catch (x) {}
+      repris = false;
+      setTimeout(() => bulle("Ta sauvegarde était abîmée : une copie de secours est gardée"), 900);
+    }
+    proteger("sol", () => { genererSol(); genererDeco(); });
+    proteger("onglets", () => { construireOnglets(); construireDock(); });
     afficher("jeu");
-    redim(); recentrer(); recalculer(); majHud();
-    if (!d) bulle("Trace des routes, pose des maisons, et relie une mine à un port");
+    proteger("camera", () => { redim(); recentrer(); recalculer(); majHud(); });
+    if (!repris) bulle("Trace des routes, pose des maisons, et relie une mine à un port");
     son(520, 0.12, "triangle", 0.07);
   });
 

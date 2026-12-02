@@ -1,8 +1,8 @@
-/* Komara City — service worker v11
+/* Komara City — service worker v12 (relais de sw-v12.js)
    Objectif : le jeu s'ouvre même sans réseau, même après une toute première visite.
    La version précédente précachait « sim.js » alors que la page demande
-   « sim.js?v=11 » : hors ligne, ce fichier manquait et l'écran restait vide. */
-const VERSION = "v11";
+   « sim.js?v=12 » : hors ligne, ce fichier manquait et l'écran restait vide. */
+const VERSION = "v12";
 const CACHE = "komara-city-" + VERSION;
 
 const SHELL = [
@@ -10,7 +10,8 @@ const SHELL = [
   "index.html",
   "style.css",
   "sim.js",
-  "sim.js?v=11",
+  "sim.js?v=12",
+  "sw-v12.js",
   "manifest.json",
   "icon-192.png",
   "icon-512.png",
@@ -33,13 +34,20 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
+      // on supprime TOUT ce qui n'est pas la version courante, y compris les vieux caches casses
       .then((noms) => Promise.all(noms.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
       .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: "window" }))
+      .then((pages) => pages.forEach((c) => c.postMessage({ type: "maj", version: VERSION })))
   );
 });
 
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "skip") self.skipWaiting();
+});
+
 function depuisCache(requete) {
-  // ignoreSearch : « sim.js?v=11 » et « sim.js » sont le même fichier.
+  // ignoreSearch : « sim.js?v=12 » et « sim.js » sont le même fichier.
   return caches.match(requete, { ignoreSearch: true }).then((r) => r || caches.match(requete));
 }
 
@@ -49,6 +57,8 @@ self.addEventListener("fetch", (e) => {
 
   const url = new URL(requete.url);
   if (url.origin !== self.location.origin) return; // on ne touche pas au reste
+  // Les fichiers de service worker ne passent JAMAIS par le cache : sinon ils ne se mettent plus a jour.
+  if (/\/sw(-v\d+)?\.js$/.test(url.pathname)) return;
 
   // Navigation : réseau d'abord, sinon la page déjà connue.
   if (requete.mode === "navigate") {

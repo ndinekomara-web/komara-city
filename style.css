@@ -203,3 +203,9 @@ h1 { margin: 0.3rem 0 0.4rem; font-size: 3rem; line-height: 0.98; font-weight: 9
   cursor: pointer; letter-spacing: 0.02em;
 }
 #btn-deployer:active { transform: scale(0.96); }
+
+/* Plein ecran reel : seul l'ecran actif est affiche et couvre toute la fenetre. */
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0a0f0c; }
+.ecran { height: 100vh; height: 100dvh; }
+.ecran:not(.actif) { display: none !important; pointer-events: none; }
+#scene { width: 100%; height: 100%; display: block; }

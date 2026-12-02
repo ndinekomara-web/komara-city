@@ -93,11 +93,23 @@
   </div>
 </section>
 
-<script src="sim.js?v=11"></script>
+<script src="sim.js?v=12"></script>
 <script>
   if ("serviceWorker" in navigator) {
+    // Quand une nouvelle version prend la main, on recharge UNE fois pour ne pas
+    // rester sur l'ancien code (c'est ce qui laissait le jeu bloque).
+    var dejaCharge = !!navigator.serviceWorker.controller;
+    var recharge = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (!dejaCharge) { dejaCharge = true; return; }
+      if (recharge) return;
+      recharge = true;
+      window.location.reload();
+    });
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js").catch(function () {});
+      navigator.serviceWorker.register("sw-v12.js", { updateViaCache: "none" })
+        .then(function (reg) { try { reg.update(); } catch (e) {} })
+        .catch(function () {});
     });
   }
   (function () {
