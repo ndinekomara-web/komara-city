@@ -29,6 +29,9 @@
   const TW = 64, TH = 32;
   const SAVE = "komara-city";            // cle figee : ne plus jamais la changer
   const SAVE_ANCIENNES = ["komara-city-v2", "komara-city-v1"];
+  const FORMAT = 16;                      // version du format de sauvegarde
+  const SAVE_PREC = "komara-city-prec";   // copie de secours de la sauvegarde precedente
+  const SAVE_META = "komara-city-meta";   // nombre de batiments de la derniere bonne sauvegarde
 
   function typeSol(x, y) {
     if (etat.eau && etat.eau.has(x + "," + y)) return 2;
@@ -153,6 +156,8 @@
     xp: 0,
     niveau: 1,
     grille: new Array(N * N).fill(null),
+    batimentsInconnus: [],   // batiments venus d'une version plus recente : jamais effaces
+    saveBloque: false,       // sauvegarde plus recente que ce code : on n'ecrase rien
     histo: [],
     rails: new Set(),
     itineraire: [],
@@ -1490,6 +1495,14 @@
     if (!e) { ctx.moveTo(hw - 2, 0); ctx.lineTo(0, hh - 1); }
     if (!s) { ctx.moveTo(-hw + 2, 0); ctx.lineTo(0, hh - 1); }
     ctx.stroke();
+    // passages pietons des qu'il y a un vrai carrefour
+    const nb = (n ? 1 : 0) + (s ? 1 : 0) + (o ? 1 : 0) + (e ? 1 : 0);
+    if (nb >= 3) {
+      if (n) passagePietons(ctx, 0, -1);
+      if (s) passagePietons(ctx, 0, 1);
+      if (o) passagePietons(ctx, -1, 0);
+      if (e) passagePietons(ctx, 1, 0);
+    }
   }
 
   function dessinerRail(ctx, x, y) {
@@ -1552,6 +1565,10 @@
       bat: etat.batiments.map((b) => [b.cle, b.x, b.y, b.niv, b.total]),
       rails: [...etat.rails], argent: etat.argent, xp: etat.xp,
       niveau: etat.niveau, heure: etat.heure, t: Date.now(),
+      eau: [...etat.eau], viaducs: [...etat.viaducs], sable: [...etat.sable],
+      remblai: [...etat.remblai], sensUnique: JSON.parse(JSON.stringify(etat.sensUnique || {})),
+      secteurs: (etat.secteurs || []).map((x) => ({ x: x.x, y: x.y, nom: x.nom })),
+      batimentsInconnus: (etat.batimentsInconnus || []).slice(),
     };
   }
   function empilerHisto() {
@@ -1579,7 +1596,14 @@
     etat.train = null; etat.trains = []; etat.signatureRails = ""; etat.histo = []; etat.argent = 2500; etat.xp = 0;
     etat.niveau = 1; etat.vague = 0; etat.heure = 8; etat.selection = null;
     etat.voitures.length = 0; etat.pietons.length = 0; etat.camions.length = 0;
-    try { localStorage.removeItem(SAVE); } catch (e) {}
+    etat.eau = new Set(); etat.viaducs = new Set(); etat.sable = new Set(); etat.remblai = new Set();
+    etat.sensUnique = {}; etat.secteurs = []; etat.modeSecteur = false;
+    etat.batimentsInconnus = []; etat.saveBloque = false;
+    etat.alertes = []; etat.unites = []; etat.bateauxCanal = []; etat.explosions = [];
+    etat.cheminEau = []; etat.itineraire = []; etat.itinerairesRails = [];
+    etat.helico = null; etat.fusee = null;
+    const bs = $("#btn-secteur"); if (bs) bs.style.background = "";
+    try { localStorage.removeItem(SAVE); localStorage.removeItem(SAVE_PREC); localStorage.removeItem(SAVE_META); } catch (e) {}
     recalculer(); construireDock(); majHud(); fermerInfo(); majTrain();
     demarrerAudio();
     bulle("Ville réinitialisée");
@@ -1827,7 +1851,7 @@
     incendie: { nom: "Incendie", ico: "🔥", unite: "pompier", duree: 48, gain: 280 },
     accident: { nom: "Accident", ico: "🚑", unite: "ambulance", duree: 42, gain: 210 },
   };
-  const VOIES = ["route", "trottoir", "rondPoint", "pont", "rail"];
+  const VOIES = ["route", "trottoir", "rondPoint", "pont", "rail", "boulevard", "ruelle", "sensUnique"];
 
   function aBatiment(cle) { return etat.batiments.some((b) => b.cle === cle); }
 
@@ -1836,12 +1860,18 @@
     for (const a of etat.alertes) { a.t += dt; }
     // une alerte non traitee finit par couter cher
     for (const a of etat.alertes) {
-      if (!a.envoyee && a.t > 1.4 && !a.echec) { try { deployer(a); } catch (e) {} }
+      // une relance toutes les 2 s, pas a chaque image
+      if (!a.envoyee && !a.echec && a.t > 1.4 && (a.essai == null || a.t - a.essai > 2)) {
+        a.essai = a.t;
+        try { deployer(a); } catch (e) {}
+      }
       if (!a.envoyee && a.t > a.duree) {
         a.t = 0; a.envoyee = true; a.echec = true;
         etat.bonheur = clamp(etat.bonheur - 3, 0, 100);
         bulle("Alerte non traitée : " + ALERTES[a.type].nom + " (-3 bonheur)");
       }
+      // une alerte ratee s'efface au bout de 8 s au lieu de bloquer les suivantes
+      if (a.echec && a.t > 8) a.fini = true;
     }
     etat.alertes = etat.alertes.filter((a) => !a.fini);
     if (etat.alertes.length >= 2) return;
@@ -2491,7 +2521,7 @@
   const estVoie = (b) => !!b && ["route", "rondPoint", "pont", "boulevard", "ruelle", "sensUnique"].indexOf(b.cle) >= 0;
   const routes = () => etat.batiments.filter(estVoie);
   const rails = () => [...etat.rails].map((k) => { const [x, y] = k.split(",").map(Number); return { x, y }; });
-  const voisinRoute = (x, y) => { const v = G(x, y); return v && (v.cle === "route" || v.cle === "rondPoint" || v.cle === "pont"); };
+  const voisinRoute = (x, y) => { const v = G(x, y); return !!v && ["route", "rondPoint", "pont", "boulevard", "ruelle", "sensUnique"].indexOf(v.cle) >= 0; };
   const trottoirs = () => etat.batiments.filter((b) => b.cle === "trottoir");
   const voisinTrottoir = (x, y) => { const v = G(x, y); return v && v.cle === "trottoir"; };
   const voisinRail = (x, y) => etat.rails.has(x + "," + y);
@@ -2999,6 +3029,7 @@
       el.appendChild(nom); el.appendChild(prix);
       el.addEventListener("click", () => {
         if (m.niv > etat.niveau) { bulle("Débloqué au niveau " + m.niv); return; }
+        quitterModeSecteur();
         etat.choix = cle; etat.gomme = false;
         $("#btn-gomme").classList.remove("actif");
         fermerInfo(); construireDock();
@@ -3032,12 +3063,39 @@
   function sauver() {
     if (/:auto=1/.test(location.search)) return;              // la demo ne touche jamais a ta ville
     if (!etat.batiments || !etat.batiments.length) return;   // jamais ecraser une ville par du vide
+    if (etat.saveBloque) return;                              // la sauvegarde vient d'une version plus recente
     try {
+      const ancien = localStorage.getItem(SAVE);
+      if (ancien) localStorage.setItem(SAVE_PREC, ancien);     // copie de secours avant d'ecrire
+      const bat = etat.batiments.map((b) => [b.cle, b.x, b.y, b.niv, b.total]).concat(etat.batimentsInconnus || []);
       localStorage.setItem(SAVE, JSON.stringify({
+        v: FORMAT,
         argent: etat.argent, xp: etat.xp, niveau: etat.niveau, heure: etat.heure,
-        bat: etat.batiments.map((b) => [b.cle, b.x, b.y, b.niv, b.total]), rails: [...etat.rails], eau: [...etat.eau], viaducs: [...etat.viaducs], sable: [...etat.sable], remblai: [...etat.remblai], sensUnique: etat.sensUnique, secteurs: etat.secteurs, t: Date.now(),
+        bat, rails: [...etat.rails], eau: [...etat.eau], viaducs: [...etat.viaducs], sable: [...etat.sable], remblai: [...etat.remblai], sensUnique: etat.sensUnique, secteurs: etat.secteurs, t: Date.now(),
       }));
+      localStorage.setItem(SAVE_META, JSON.stringify({ n: bat.length, t: Date.now() }));
     } catch (e) {}
+  }
+
+  // Si la sauvegarde a perdu des batiments (ancien code passe par la), on remet la precedente.
+  function verifierPerte(d) {
+    try {
+      const meta = JSON.parse(localStorage.getItem(SAVE_META) || "null");
+      const n = (d.bat || []).length;
+      if (meta && meta.n > 12 && n < meta.n * 0.75) {
+        const prec = localStorage.getItem(SAVE_PREC);
+        if (prec) {
+          const p = assainir(JSON.parse(prec));
+          const np = (p.bat || []).length;
+          if (np > n) {
+            const gain = np - n;
+            setTimeout(() => bulle("Ville restauree : " + gain + " batiment" + (gain > 1 ? "s" : "") + " recupere" + (gain > 1 ? "s" : "")), 1400);
+            return p;
+          }
+        }
+      }
+    } catch (e) {}
+    return d;
   }
   // Lit la sauvegarde ET la nettoie tout de suite : l'accueil et le jeu ne voient jamais
   // une donnee abimee, donc rien ne peut plus les faire planter.
@@ -3045,7 +3103,7 @@
     try {
       const direct = localStorage.getItem(SAVE);
       if (direct) {
-        try { return assainir(JSON.parse(direct)); }
+        try { return verifierPerte(assainir(JSON.parse(direct))); }
         catch (e) {
           // JSON illisible : copie de secours, puis on repart sans bloquer.
           try { localStorage.setItem(SAVE + "-secours", direct); } catch (x) {}
@@ -3075,6 +3133,8 @@
       heure: d.heure == null ? 8 : nb(d.heure, 8, 0, 24),
       t: d.t,
       bat: [],
+      batInconnus: [],
+      v: Number(d.v) || 0,
       rails: Array.isArray(d.rails) ? d.rails.filter((v) => typeof v === "string") : [],
       eau: Array.isArray(d.eau) ? d.eau.filter((v) => typeof v === "string") : [],
       viaducs: Array.isArray(d.viaducs) ? d.viaducs.filter((v) => typeof v === "string") : [],
@@ -3086,8 +3146,19 @@
     for (const e of (Array.isArray(d.bat) ? d.bat : [])) {
       if (!Array.isArray(e)) continue;
       const [cle, x, y, niv, total] = e;
-      if (!CAT[cle] || !Number.isFinite(+x) || !Number.isFinite(+y)) continue;
-      out.bat.push([cle, +x | 0, +y | 0, Number.isFinite(+niv) ? +niv : 1, Number.isFinite(+total) ? +total : 0]);
+      if (!Number.isFinite(+x) || !Number.isFinite(+y)) continue;
+      const ligne = [cle, +x | 0, +y | 0, Number.isFinite(+niv) ? +niv : 1, Number.isFinite(+total) ? +total : 0];
+      // un type que ce code ne connait pas est conserve tel quel au lieu d'etre efface :
+      // il reapparaitra des que la bonne version du jeu sera chargee.
+      if (typeof cle !== "string" || !CAT[cle]) out.batInconnus.push(ligne);
+      else out.bat.push(ligne);
+    }
+    // les types inconnus deja mis de cote sont repris tels quels (assainir reste sans perte)
+    for (const e of (Array.isArray(d.batInconnus) ? d.batInconnus : [])) {
+      if (!Array.isArray(e)) continue;
+      const [cle, x, y, niv, total] = e;
+      if (typeof cle !== "string" || !Number.isFinite(+x) || !Number.isFinite(+y)) continue;
+      out.batInconnus.push([cle, +x | 0, +y | 0, Number.isFinite(+niv) ? +niv : 1, Number.isFinite(+total) ? +total : 0]);
     }
     for (const sct of (Array.isArray(d.secteurs) ? d.secteurs : [])) {
       if (sct && typeof sct === "object" && Number.isFinite(+sct.x) && Number.isFinite(+sct.y)) out.secteurs.push(sct);
@@ -3099,6 +3170,11 @@
     data = assainir(data);
     etat.argent = data.argent; etat.xp = data.xp; etat.niveau = data.niveau;
     etat.heure = data.heure == null ? 8 : data.heure;
+    etat.batimentsInconnus = data.batInconnus || [];
+    if ((data.v || 0) > FORMAT) {
+      etat.saveBloque = true;
+      setTimeout(() => bulle("Ta ville vient d'une version plus recente : recharge la page, rien ne sera efface"), 900);
+    }
     etat.grille.fill(null); etat.batiments = [];
     for (const [cle, x, y, niv, total] of data.bat) {
       const m = CAT[cle];
@@ -3258,6 +3334,109 @@
   }
 
   // Oiseaux : petites ailes en V qui traversent le ciel, jamais de drones.
+  /* -------------------- decor : horizon, passages, devantures -------------------- */
+
+  // Collines et montagne au loin : elles suivent la camera et restent derriere le sol.
+  function dessinerHorizon() {
+    const coin = iso(-3, -3);
+    const hy = (coin.y - camV.y) * camV.z + Hc / 2;
+    if (hy < 50 || hy > Hc + 30) return;
+    const n = clamp(etat.nuit, 0, 1);
+    const teinte = (r, g, b) => `rgb(${Math.round(r * (1 - 0.70 * n))},${Math.round(g * (1 - 0.62 * n))},${Math.round(b * (1 - 0.48 * n))})`;
+    ctx.save();
+    // montagne lointaine, avec un peu de neige
+    const mx = L * 0.66, mh = Math.min(140, Hc * 0.20);
+    ctx.fillStyle = teinte(124, 148, 154);
+    ctx.beginPath();
+    ctx.moveTo(mx - mh * 1.2, hy + 10);
+    ctx.lineTo(mx, hy - mh);
+    ctx.lineTo(mx + mh * 1.1, hy + 10);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = teinte(236, 243, 245);
+    ctx.beginPath();
+    ctx.moveTo(mx, hy - mh);
+    ctx.lineTo(mx - mh * 0.28, hy - mh * 0.62);
+    ctx.lineTo(mx - mh * 0.09, hy - mh * 0.70);
+    ctx.lineTo(mx + mh * 0.07, hy - mh * 0.58);
+    ctx.lineTo(mx + mh * 0.28, hy - mh * 0.66);
+    ctx.closePath(); ctx.fill();
+    // deux rangees de collines arrondies
+    for (const [coul, haut, decal] of [[teinte(104, 154, 112), 0.075, 0], [teinte(78, 130, 92), 0.048, 70]]) {
+      ctx.fillStyle = coul;
+      for (let i = 0; i < 10; i++) {
+        const x = -80 + i * (L + 160) / 9 + decal;
+        const r = Hc * (0.10 + ((i * 7) % 5) * 0.022) + haut * Hc;
+        ctx.beginPath();
+        ctx.ellipse(x, hy + 26, r, r * 0.52, 0, Math.PI, 0);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Passage pietons : barres blanches paralleles au sens de circulation.
+  function passagePietons(ctx, dx, dy) {
+    const hw = TW / 2, hh = TH / 2;
+    const vx = (dx - dy) * hw, vy = (dx + dy) * hh;
+    const n = Math.hypot(vy, vx) || 1;
+    const px = -vy / n, py = vx / n;
+    ctx.strokeStyle = "rgba(248,248,238,0.92)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = -2; i <= 2; i++) {
+      const ox = vx * 0.56 + px * i * 4.4;
+      const oy = vy * 0.56 + py * i * 4.4;
+      ctx.moveTo(ox - vx * 0.12, oy - vy * 0.12);
+      ctx.lineTo(ox + vx * 0.12, oy + vy * 0.12);
+    }
+    ctx.stroke();
+  }
+
+  // Auvent colore et enseigne lisible sur les commerces, seulement quand on zoome.
+  function auventEnseigne(ctx, b) {
+    if (camV.z < 0.8) return;
+    const m = CAT[b.cle];
+    if (!m || m.onglet !== "commerce" || b.w > 2 || b.h > 2) return;
+    const coul = (m.teinte && m.teinte[1]) || "#c8302f";
+    const w = TW * 0.26 * (b.w > 1 ? 1.5 : 1);
+    ctx.fillStyle = coul;
+    ctx.beginPath();
+    ctx.moveTo(-w, -7); ctx.lineTo(w, -7); ctx.lineTo(w, -2.6); ctx.lineTo(-w, -2.6);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(-w + (i + 0.5) * (w / 2), -2.6, w * 0.25, 0, Math.PI);
+      ctx.fill();
+    }
+    const txt = String(m.nom || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase();
+    if (txt.length < 2) return;
+    ctx.font = "bold 5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const lw = Math.max(11, ctx.measureText(txt).width + 5);
+    ctx.fillStyle = "rgba(18,22,32,0.86)";
+    ctx.fillRect(-lw / 2, -15, lw, 6.5);
+    ctx.fillStyle = "#f7f4e8";
+    ctx.fillText(txt, 0, -11.6);
+  }
+
+  // Bancs dans les parcs et sur les places.
+  function bancs(ctx, b) {
+    if (camV.z < 0.7) return;
+    if (b.cle !== "parc" && b.cle !== "place" && b.cle !== "jardin") return;
+    for (const [ox, oy] of [[-TW * 0.17, TH * 0.09], [TW * 0.15, -TH * 0.05]]) {
+      ctx.fillStyle = "rgba(0,0,0,0.16)";
+      ctx.beginPath(); ctx.ellipse(ox + 1, oy + 2, 6, 2.2, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = "#6d5436";
+      ctx.fillRect(ox - 5, oy + 0.4, 1.6, 2.2);
+      ctx.fillRect(ox + 3.4, oy + 0.4, 1.6, 2.2);
+      ctx.fillStyle = "#a8845a";
+      ctx.fillRect(ox - 5, oy - 3.2, 10, 1.8);
+      ctx.fillStyle = "#8a6a45";
+      ctx.fillRect(ox - 5, oy - 1.2, 10, 2);
+    }
+  }
+
   function dessinerOiseaux(ctx, t, nuit) {
     const L0 = L, H0 = Hc;
     for (let i = 0; i < 9; i++) {
@@ -3318,6 +3497,8 @@
       }
       ctx.restore();
     }
+
+    dessinerHorizon();
 
     ctx.save();
     ctx.translate(L / 2, Hc / 2);
@@ -3438,6 +3619,8 @@
         if (age < 0.45) { const u = age / 0.45; sc = 0.6 + 0.4 * (1 - Math.pow(1 - u, 3)) + Math.sin(u * 3.14) * 0.1; dy = (1 - u) * -6; }
         ctx.save(); ctx.translate(p.x, p.y + dy); ctx.scale(sc, sc);
         dessinerBatiment(ctx, b.cle, b.niv, etat.temps, b.w, b.h);
+        auventEnseigne(ctx, b);
+        bancs(ctx, b);
         if (b.niv > 1) {
           ctx.fillStyle = "#f5cf1b"; ctx.font = "bold 10px system-ui"; ctx.textAlign = "center";
           ctx.fillText("★".repeat(b.niv - 1), 0, -Math.max(18, b.h * 12) - 8);
@@ -3779,7 +3962,7 @@
 
   function agir(p) {
     if (etat.modeSecteur) {
-      const g = caseEcran(p.x, p.y);
+      const g = versCase(p.x, p.y);
       if (g && g.x >= 0 && g.y >= 0 && g.x < N && g.y < N) poserSecteur(g.x, g.y);
       return;
     }
@@ -3845,6 +4028,13 @@
     $("#accueil").classList.toggle("actif", nom === "accueil");
     $("#jeu").classList.toggle("actif", nom === "jeu");
     if (nom === "jeu") redim();
+  }
+
+  function quitterModeSecteur() {
+    if (!etat.modeSecteur) return;
+    etat.modeSecteur = false;
+    const b = $("#btn-secteur");
+    if (b) b.style.background = "";
   }
 
   $("#btn-secteur").addEventListener("click", () => {

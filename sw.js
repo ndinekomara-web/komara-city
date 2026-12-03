@@ -2,7 +2,7 @@
    Objectif : le jeu s'ouvre même sans réseau, même après une toute première visite.
    La version précédente précachait « sim.js » alors que la page demande
    « sim.js?v=12 » : hors ligne, ce fichier manquait et l'écran restait vide. */
-const VERSION = "v12";
+const VERSION = "v16";
 const CACHE = "komara-city-" + VERSION;
 
 const SHELL = [
@@ -10,7 +10,7 @@ const SHELL = [
   "index.html",
   "style.css",
   "sim.js",
-  "sim.js?v=12",
+  "sim.js?v=16",
   "sw-v12.js",
   "manifest.json",
   "icon-192.png",
