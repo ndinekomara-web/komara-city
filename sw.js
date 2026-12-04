@@ -2,7 +2,7 @@
    Objectif : le jeu s'ouvre même sans réseau, même après une toute première visite.
    La version précédente précachait « sim.js » alors que la page demande
    « sim.js?v=12 » : hors ligne, ce fichier manquait et l'écran restait vide. */
-const VERSION = "v16";
+const VERSION = "v17";
 const CACHE = "komara-city-" + VERSION;
 
 const SHELL = [
@@ -10,7 +10,7 @@ const SHELL = [
   "index.html",
   "style.css",
   "sim.js",
-  "sim.js?v=16",
+  "sim.js?v=17",
   "sw-v12.js",
   "manifest.json",
   "icon-192.png",
@@ -47,8 +47,10 @@ self.addEventListener("message", (e) => {
 });
 
 function depuisCache(requete) {
-  // ignoreSearch : « sim.js?v=12 » et « sim.js » sont le même fichier.
-  return caches.match(requete, { ignoreSearch: true }).then((r) => r || caches.match(requete));
+  // Correspondance EXACTE d'abord : si la page demande sim.js?v=17 et que le cache
+  // ne contient que sim.js?v=12, on va chercher la nouvelle version sur le reseau.
+  // ignoreSearch ne sert plus que de secours hors ligne.
+  return caches.match(requete).then((r) => r || caches.match(requete, { ignoreSearch: true }));
 }
 
 self.addEventListener("fetch", (e) => {

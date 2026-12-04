@@ -29,7 +29,7 @@
   const TW = 64, TH = 32;
   const SAVE = "komara-city";            // cle figee : ne plus jamais la changer
   const SAVE_ANCIENNES = ["komara-city-v2", "komara-city-v1"];
-  const FORMAT = 16;                      // version du format de sauvegarde
+  const FORMAT = 17;                      // version du format de sauvegarde
   const SAVE_PREC = "komara-city-prec";   // copie de secours de la sauvegarde precedente
   const SAVE_META = "komara-city-meta";   // nombre de batiments de la derniere bonne sauvegarde
 
@@ -1865,6 +1865,7 @@
         a.essai = a.t;
         try { deployer(a); } catch (e) {}
       }
+      if (!ALERTES[a.type]) { a.fini = true; continue; }
       if (!a.envoyee && a.t > a.duree) {
         a.t = 0; a.envoyee = true; a.echec = true;
         etat.bonheur = clamp(etat.bonheur - 3, 0, 100);
@@ -3147,7 +3148,8 @@
       if (!Array.isArray(e)) continue;
       const [cle, x, y, niv, total] = e;
       if (!Number.isFinite(+x) || !Number.isFinite(+y)) continue;
-      const ligne = [cle, +x | 0, +y | 0, Number.isFinite(+niv) ? +niv : 1, Number.isFinite(+total) ? +total : 0];
+      const nivOk = Number.isFinite(+niv) ? clamp(Math.round(+niv), 1, 9) : 1;
+      const ligne = [cle, +x | 0, +y | 0, nivOk, Number.isFinite(+total) ? +total : 0];
       // un type que ce code ne connait pas est conserve tel quel au lieu d'etre efface :
       // il reapparaitra des que la bonne version du jeu sera chargee.
       if (typeof cle !== "string" || !CAT[cle]) out.batInconnus.push(ligne);
@@ -3596,8 +3598,12 @@
       liste.push({ prof: fx + fy + 0.6, type: "v", v, fx, fy });
     }
     for (const p of etat.pietons) {
-      const fx = p.mode === "joue" ? p.gx : p.gx + (p.tx - p.gx) * p.t;
-      const fy = p.mode === "joue" ? p.gy : p.gy + (p.ty - p.gy) * p.t;
+      // seuls les marcheurs vont d'une case a l'autre : les touristes, jardiniers et
+      // badauds restent sur place et n'ont pas de cible (tx/ty), ce qui donnait NaN.
+      const bouge = p.mode === "marche" && Number.isFinite(p.tx) && Number.isFinite(p.ty);
+      const fx = bouge ? p.gx + (p.tx - p.gx) * p.t : p.gx;
+      const fy = bouge ? p.gy + (p.ty - p.gy) * p.t : p.gy;
+      if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue;
       liste.push({ prof: fx + fy + 0.75, type: "p", p, fx, fy });
     }
     for (const c of etat.camions) {
@@ -3611,6 +3617,7 @@
     liste.sort((a, b) => a.prof - b.prof);
 
     for (const o of liste) {
+      if (o.type !== "b" && (!Number.isFinite(o.fx) || !Number.isFinite(o.fy))) continue;
       if (o.type === "b") {
         const b = o.b;
         const p = iso(b.x + (b.w - 1) / 2, b.y + (b.h - 1) / 2);
@@ -3623,7 +3630,7 @@
         bancs(ctx, b);
         if (b.niv > 1) {
           ctx.fillStyle = "#f5cf1b"; ctx.font = "bold 10px system-ui"; ctx.textAlign = "center";
-          ctx.fillText("★".repeat(b.niv - 1), 0, -Math.max(18, b.h * 12) - 8);
+          ctx.fillText("★".repeat(Math.max(0, b.niv - 1)), 0, -Math.max(18, b.h * 12) - 8);
         }
         if (etat.selection === b) losange(ctx, 0, 0, TW * b.w * 0.98, TH * b.h * 0.98, "rgba(245,207,27,0.16)", "#f5cf1b");
         ctx.restore();
@@ -3784,6 +3791,8 @@
     // alertes en cours
     for (const a of etat.alertes) {
       if (a.fini) continue;
+      const def = ALERTES[a.type];
+      if (!def || !Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
       const p = iso(a.x + (a.w || 1) * 0.0, a.y);
       const puls = 0.5 + 0.5 * Math.sin(etat.temps * 6);
       ctx.save();
@@ -3794,7 +3803,7 @@
       ctx.globalAlpha = 1;
       ctx.font = "bold 15px system-ui, sans-serif";
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(ALERTES[a.type].ico, 0, 0);
+      ctx.fillText(def.ico, 0, 0);
       // chrono
       ctx.fillStyle = "rgba(10,14,20,0.8)";
       ctx.fillRect(-11, 10, 22, 10);
